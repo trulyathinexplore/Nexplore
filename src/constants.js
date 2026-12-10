@@ -78,7 +78,12 @@ export const PILLS = [
     // concerts and the like; tag rows with it in event_tags.
     // Order set by RAG 2026-11-03: Free, Ice rink, Christmas village, Santa
     // photos, Trains, Drive through, Yard displays, Holiday shows.
-    fixedAmenities: ['free', 'ice-skating', 'christmas-village', 'santa-photos',
+    // 2026-12-10 (RAG): the Christmas village chip is now Christmas market.
+    // It reads the `christmas-market` tag: holiday markets, craft fairs,
+    // boutiques, night markets, and the villages that have shops. A village
+    // with no shops keeps `christmas-village` (card badge and map pin only,
+    // no chip).
+    fixedAmenities: ['free', 'ice-skating', 'christmas-market', 'santa-photos',
                      'train-ride', 'drive-through', 'home-display', 'holiday-show'] },
   { label: 'County Fairs',  type: 'tagGroup',  value: 'county-fair', hidden: true },
   // Train Rides and Amusement Parks, Nov 5 2026. Matched by category NAME, so
@@ -306,10 +311,13 @@ export const AMENITY_LABELS = {
   'haunted-maze': '🕸 Haunted maze',
   'home-display': '🏠 Yard displays',
   'drive-through': '🚙 Drive through',
-  'santa-photos': '🎅 Santa photos',
+  // Label widened 2026-12-10 (RAG): photos, breakfast, brunch and tea with
+  // Santa, Santa visits. The tag stays `santa-photos` so nothing is retagged.
+  'santa-photos': '🎅 Santa meetups',
   'train-ride': '🚂 Trains',
   'ice-skating': '⛸ Ice rink',
   'holiday-show': '🎭 Holiday shows',
+  'christmas-market': '🛍 Christmas market',
   'christmas-village': '🎄 Christmas village',
   'free-admission': 'Free admission',
   // Indoor Play kinds (chips)
@@ -357,7 +365,7 @@ const CARD_BADGES = {
   // that never close (RAG, Nov 16 2026). It is a label on the card and the
   // detail sheet only. It is NOT in the pill's fixedAmenities, so it does not
   // become a filter chip.
-  'Holiday Events': ['ice-skating', 'open-year-round', 'christmas-village', 'santa-photos',
+  'Holiday Events': ['ice-skating', 'open-year-round', 'christmas-market', 'christmas-village', 'santa-photos',
                      'train-ride', 'drive-through', 'home-display', 'holiday-show'],
   'Pumpkin Patches': ['dog-friendly', 'wheelchair-accessible', 'free-parking', 'rides-games'],
   'Halloween': ['family-friendly', 'no-spooks', 'home-display', 'haunted-maze', 'train-ride'],
@@ -587,7 +595,8 @@ export function mapKindLabel(ev) {
 // ---------------------------------------------------------------------------
 export const HOLIDAY_PIN_KINDS = [
   ['ice-skating',       { color: '#2F6FA8', selected: '#1F4C74', icon: '⛸', label: 'Ice rink' }],
-  ['santa-photos',      { color: '#C94F2C', selected: '#963A20', icon: '🎅', label: 'Santa photos' }],
+  ['santa-photos',      { color: '#C94F2C', selected: '#963A20', icon: '🎅', label: 'Santa meetups' }],
+  ['christmas-market',  { color: '#B9382F', selected: '#7A2320', icon: '🛍', label: 'Christmas market' }],
   ['christmas-village', { color: '#1A6B4A', selected: '#124D35', icon: '🎄', label: 'Christmas village' }],
   ['train-ride',        { color: '#5A2E8C', selected: '#3B1F5E', icon: '🚂', label: 'Trains' }],
   ['drive-through',     { color: '#D9822B', selected: '#A65F1A', icon: '🚙', label: 'Drive through' }],
