@@ -10,16 +10,48 @@ export const DEFAULTS = {
   pill: null, region: null, free: false, weekend: false, month: true, amenities: [], q: '', event: null,
 }
 
+// The short links for the holiday lights map (Dec 18, 2026):
+//   nexplore.us/christmas-lights             the whole map
+//   nexplore.us/christmas-lights/san-jose    the map pointed at that city
+// Nothing in netlify.toml: the /* rule already serves the app on any path, and
+// the app reads the path here. The city is whatever a house tour row carries
+// in map_city, so a new city is a row in Supabase and its link just works.
+// writeFilters puts the address back on "/" with the same view spelled out.
+//   nexplore.us/christmas-walk/union-square  a walk tour, same mechanism
+export const LIGHTS_PATH = /^\/christmas-(lights|walk)(?:\/([a-z0-9-]{1,40}))?\/?$/i
+const HOLIDAY_PILL = 'Holiday Events'
+// The two chips the lights chip replaced. An old link or bookmark carrying
+// one would otherwise filter the page by a chip that is no longer drawn.
+const OLD_LIGHT_CHIPS = ['drive-through', 'home-display']
+
 export function readFilters(search, pillLabels, regions) {
   const p = new URLSearchParams(search)
   const findBySlug = (list, v) => list.find((x) => slug(x) === v) || null
+  const path = typeof window !== 'undefined' ? window.location.pathname.match(LIGHTS_PATH) : null
+  if (path && pillLabels.includes(HOLIDAY_PILL)) {
+    const walk = path[1].toLowerCase() === 'walk'
+    const city = path[2] ? path[2].toLowerCase() : null
+    return {
+      pill: HOLIDAY_PILL, region: null, free: false, weekend: false, month: true,
+      // A walk link turns on its own chip once its tour card has loaded.
+      amenities: walk ? [] : ['lights'], q: '', event: null, map: true, section: null, city: null,
+      // Words, not the slug: if no tour card answers to it, the bar looks
+      // it up as a city name, and "san jose" is one where "san-jose" is not.
+      near: city ? city.replace(/-/g, ' ') : null, mi: 10,
+      lightsLink: `${walk ? 'holiday-walk' : 'holiday-lights'}-map-${city || 'all'}`,
+    }
+  }
+  const pillFromUrl = findBySlug(pillLabels, p.get('view') || '') || null
+  const chipsFromUrl = (p.get('amenities') || '').split(',').map((s) => s.trim()).filter(Boolean)
   return {
-    pill: findBySlug(pillLabels, p.get('view') || '') || null,
+    pill: pillFromUrl,
     region: findBySlug(regions, p.get('region') || ''),
     free: p.get('free') === '1',
     weekend: p.get('weekend') === '1',
     month: p.get('month') !== '0', // June default on unless explicitly off
-    amenities: (p.get('amenities') || '').split(',').map((s) => s.trim()).filter(Boolean),
+    amenities: pillFromUrl === HOLIDAY_PILL
+      ? [...new Set(chipsFromUrl.map((a) => (OLD_LIGHT_CHIPS.includes(a) ? 'lights' : a)))]
+      : chipsFromUrl,
     q: p.get('q') || '',
     // Set by a shared link. App.jsx opens the event sheet over the list when
     // this matches a loaded row, and clears it when the sheet is closed.
@@ -64,6 +96,9 @@ export function writeFilters(f) {
   if (f.city) p.set('city', f.city)
   if (f.near) { p.set('near', f.near); if (f.mi && f.mi !== 10) p.set('mi', String(f.mi)) }
   const qs = p.toString()
-  const url = qs ? `${location.pathname}?${qs}` : location.pathname
+  // A /christmas-lights short link has been read by now; the address goes
+  // back to "/" with the view it stood for written out.
+  const path = LIGHTS_PATH.test(location.pathname) ? '/' : location.pathname
+  const url = qs ? `${path}?${qs}` : path
   window.history.replaceState(null, '', url)
 }

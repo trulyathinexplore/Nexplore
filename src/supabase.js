@@ -228,6 +228,12 @@ export function mapEvent(e) {
     mapCity: e.map_city || null,
     mapOnly: e.map_only === true,
     mapPath: Array.isArray(e.map_path) && e.map_path.length > 1 ? e.map_path : null,
+    // Holiday lights (Dec 18, 2026): miles of the circle a house tour card
+    // opens the map with. Added by holiday-lights-dec18.sql; undefined until
+    // it runs, which reads as "use 10".
+    mapRadius: Number(e.map_radius) || null,
+    // Walk tours: the stops of a tour card, as event ids in walking order.
+    mapStops: Array.isArray(e.map_stops) ? e.map_stops.map(Number).filter(Number.isFinite) : [],
     ...dealFields(e),
   }
 }
@@ -284,6 +290,8 @@ export function mapBeach(beach) {
     mapCity: null,
     mapOnly: false,
     mapPath: null,
+    mapRadius: null,
+    mapStops: [],
     // Same keys as mapEvent, all empty: beaches carry no deals.
     ...NO_DEAL,
   }

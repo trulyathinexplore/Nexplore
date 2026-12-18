@@ -318,7 +318,7 @@ export function FeatureCard({ ev, onLearnMore, onOfficial, onDirections, onShare
           ) : (
             // A city roll-up ("Palo Alto Home Haunt Tour") is itself a map;
             // App.jsx routes it straight to that city's map from the same call.
-            <button className={`nx-btn${closed ? ' more' : ' solid'}`} onClick={(e) => { e.stopPropagation(); onLearnMore(ev) }}>Learn more</button>
+            <button className={`nx-btn${closed ? ' more' : ' solid'}`} onClick={(e) => { e.stopPropagation(); onLearnMore(ev) }}>{ev.mapKind === 'rollup' ? 'Open the map' : 'Learn more'}</button>
           )}
         </div>
       </div>
@@ -384,7 +384,7 @@ export function CompactRow({ ev, onToggle, onOfficial, onDirections, onShare, hi
           {pg ? (
             <button className="nx-btn solid" onClick={(e) => { e.stopPropagation(); onDirections(ev) }}>📍 Directions</button>
           ) : (
-            <button className={`nx-btn${closed ? ' more' : ' solid'}`} onClick={(e) => { e.stopPropagation(); open() }}>Learn more</button>
+            <button className={`nx-btn${closed ? ' more' : ' solid'}`} onClick={(e) => { e.stopPropagation(); open() }}>{ev.mapKind === 'rollup' ? 'Open the map' : 'Learn more'}</button>
           )}
         </div>
       </div>

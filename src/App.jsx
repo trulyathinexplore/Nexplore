@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { fetchEvents, mapEvent, resolveCoords } from './supabase.js'
-import { PILLS, PAGE_AMENITY_LABELS, REGION_CITIES, matchesPill, detectPillFromSearch, detectCityFromSearch, EXCLUDED_AMENITY_TAGS, AMENITY_LABELS, themeFor, countLabel, hidesPrice, hidesPriceForEvent, pinStyleFor, pinStyleForEvent, pinStyleForHoliday, HOLIDAY_MAP_LEGEND, MAP_KINDS, HALLOWEEN_MAP_CITIES } from './constants.js'
+import { PILLS, PAGE_AMENITY_LABELS, REGION_CITIES, matchesPill, detectPillFromSearch, detectCityFromSearch, EXCLUDED_AMENITY_TAGS, AMENITY_LABELS, themeFor, countLabel, hidesPrice, hidesPriceForEvent, pinStyleFor, pinStyleForEvent, pinStyleForHoliday, HOLIDAY_MAP_LEGEND, MAP_KINDS, HALLOWEEN_MAP_CITIES, LIGHTS_CHIP, isHolidayLight, tourCityLabel, WALK_CHIP, isWalkChip, isWalkTour, walkTourName, isTourParking, holidayLegendFor } from './constants.js'
 import { orderForPill, orderTopPicks, avoidSameFirst } from './ordering.js'
 import { sortClosedLast, isClosedForSeason } from './season.js'
 import {
@@ -22,7 +22,7 @@ import {
 } from './share.js'
 import MapView from './components/MapView.jsx'
 import { TourBar, tourRouteUrl, tourCounts, milesBetween } from './components/HalloweenMap.jsx'
-import { NearBar, geocodeZipCA, geocodeCityCA, locateMe } from './components/NearBar.jsx'
+import { NearBar, RADII, geocodeZipCA, geocodeCityCA, locateMe } from './components/NearBar.jsx'
 import {
   DayRibbon, Mosaic, SeasonCard, GROUPS, WIDE_CITIES, groupsOf, groupName, groupChips,
   collapseSeries, seasonPagesNow, onDay, dayTitle,
@@ -250,6 +250,7 @@ export default function App() {
   // share, so it needs no tracking parameter to be recognisable.
   useEffect(() => {
     if (init.event) trackShareArrival('event', String(init.event))
+    else if (init.lightsLink) trackShareArrival('map', init.lightsLink)
     else if (init.map) trackShareArrival('map', new URLSearchParams(window.location.search).get('src') === 'share' ? `halloween-map-${init.city || 'all'}` : init.pill)
     else if (window.location.search.includes('view=')) trackShareArrival('view', init.pill)
   }, [])
@@ -482,10 +483,24 @@ export default function App() {
 
   const base = events.filter(passesBase)
 
+  // The walk tour that is open, if any (Dec 18 2026). It rides in `amenities`
+  // as `tour:<slug>` so it filters, shares and reloads like any other chip.
+  const walkTourBySlug = (slug) => events.find((ev) => isWalkTour(ev) && ev.category === 'Holiday Events' && ev.mapCity === slug) || null
+  const walkChip = amenities.find(isWalkChip) || null
+  const activeWalk = walkChip ? walkTourBySlug(walkChip.slice(WALK_CHIP.length)) : null
+
   // 'trick-or-treat-street' is a map_kind, not a tag, so it is matched here.
   const matchesAmenity = (ev, a) => {
+    // A walk tour: exactly the stops its card lists, parking included.
+    if (isWalkChip(a)) {
+      const card = walkTourBySlug(a.slice(WALK_CHIP.length))
+      return !!card && card.mapStops.includes(Number(ev.id))
+    }
     if (a === 'free') return ev.free === true
     if (a === 'trick-or-treat-street') return ev.mapKind === 'street'
+    // 'lights' is the Holiday lights chip (Dec 18 2026): drive-through shows,
+    // yard displays and Christmas streets together. Not a tag either.
+    if (a === LIGHTS_CHIP) return isHolidayLight(ev)
     // 'deals' is not a tag either: any listing with a coupon or a live
     // giveaway (Nov 16 2026, see dealFields in supabase.js).
     if (a === 'deals') return ev.hasDeal === true
@@ -521,14 +536,20 @@ export default function App() {
   // row of its own.
   const dealsOn = amenities.includes('deals') || base.some((ev) => ev.hasDeal)
   const pageAmenities = showAmenities ? amenityList : []
-  const amenityOptions = !dealsOn
+  const pageChipOptions = !dealsOn
     ? pageAmenities
     : pageAmenities[0] === 'free'
       ? ['free', 'deals', ...pageAmenities.slice(1)]
       : ['deals', ...pageAmenities]
+  // An open walk tour shows as a chip of its own, first in the row, so the
+  // filter it applies is never invisible. Tapping it turns the walk off.
+  const amenityOptions = walkChip && activeWalk ? [walkChip, ...pageChipOptions] : pageChipOptions
 
   // 'free' is a special case — it maps to price_type ('ev.free'), not a tag, so it can't be matched via ev.tags
+  // A walk tour's parking garages are pins for that walk only: without this
+  // they would sit on every Holiday Events map.
 const filteredAll = base.filter((ev) => amenities.every((a) => matchesAmenity(ev, a)))
+  .filter((ev) => !isTourParking(ev) || !!activeWalk)
 
   // map_only rows (yard displays, trick-or-treat streets) are pins, never
   // cards: they come off the list here and rejoin below for the map. The
@@ -614,7 +635,8 @@ const filteredAll = base.filter((ev) => amenities.every((a) => matchesAmenity(ev
   const openTourRoute = () => {
     const counts = tourCounts(tourEvents)
     trackTourRoute(tourEvents.length, counts, city)
-    window.open(tourRouteUrl(tourEvents), '_blank')
+    // A walk tour's route is a walking one, first stop to last.
+    window.open(tourRouteUrl(tourEvents, { walk: !!activeWalk }), '_blank')
   }
   const clearTour = () => { trackTourClear(tour.length, city); setTour([]) }
 
@@ -651,11 +673,49 @@ const filteredAll = base.filter((ev) => amenities.every((a) => matchesAmenity(ev
     const mid = (k) => { const v = pts.map((ev) => ev[k]).sort((a, b) => a - b); return v[Math.floor(v.length / 2)] }
     return [mid('lat'), mid('lng')]
   }
+  // ---- Holiday lights house tours (Dec 18 2026) ----------------------------
+  // A "<City> Christmas Lights House Tour" card is a roll-up row in Holiday
+  // Events. Opening one does not open a separate map: it turns on the Holiday
+  // lights chip and points the one shared map at the row's own coordinates,
+  // with the Near circle around it (map_radius miles, 10 when empty). Every
+  // light inside the circle shows, whichever city's card it belongs to.
+  const lightsTourFor = (name) => {
+    const q = String(name || '').trim().toLowerCase()
+    if (!q || !isHoliday) return null
+    const asSlug = q.replace(/\s+/g, '-')
+    return events.find((ev) => ev.mapKind === 'rollup' && ev.category === 'Holiday Events' && hasCoords(ev)
+      && (ev.mapCity === asSlug || tourCityLabel(ev).toLowerCase() === q)) || null
+  }
+  const pointAtLightsTour = (ev) => {
+    nearReq.current += 1
+    setAmenities([LIGHTS_CHIP])
+    applyNear('city', tourCityLabel(ev), [ev.lat, ev.lng], RADII.includes(ev.mapRadius) ? ev.mapRadius : 10)
+  }
+
+  // A walk tour card (map_stops filled in): show exactly its stops, add them
+  // to the tour in walking order, no circle. The map fits itself to the pins.
+  const walkStopsOf = (card) => card.mapStops
+    .map((id) => events.find((ev) => Number(ev.id) === id))
+    .filter((ev) => ev && hasCoords(ev) && !isTourParking(ev) && isUpcoming(ev))
+    .slice(0, MAX_TOUR_STOPS)
+  const openWalkTour = (card) => {
+    nearReq.current += 1
+    setCity(null); setRegion(null); setFocusId(null)
+    setZip({ code: '', radius: 10, center: null, error: null })
+    setAmenities([WALK_CHIP + card.mapCity])
+    setTour(walkStopsOf(card).map((ev) => ev.id))
+    trackFilterApplied('walk_tour', card.mapCity)
+  }
+  const openTourCard = (card) => (isWalkTour(card) ? openWalkTour(card) : pointAtLightsTour(card))
+
   const runCity = async (name) => {
     const radius = zip.radius
     const req = ++nearReq.current
     setZip({ code: name, radius, center: null, error: null, busy: 'city' })
-    const center = (await geocodeCityCA(name)) || cityCenterFromListings(name)
+    // A house tour's name ("Willow Glen") points where its card points, with
+    // no lookup: a neighborhood is not something the city lookup knows.
+    const tourRow = lightsTourFor(name)
+    const center = (tourRow ? [tourRow.lat, tourRow.lng] : null) || (await geocodeCityCA(name)) || cityCenterFromListings(name)
     if (req !== nearReq.current) return
     if (!center) { setZip({ code: name, radius, center: null, error: `Couldn't find "${name}". Try a nearby city or a zip code.` }); return }
     // Show the name the way our listings spell it ("san ramon" -> "San Ramon").
@@ -685,15 +745,32 @@ const filteredAll = base.filter((ev) => amenities.every((a) => matchesAmenity(ev
   // listings are in (the city fallback and the result count both need them).
   const nearFromLink = useRef(init.near)
   useEffect(() => {
-    if (loading || !nearFromLink.current) return
+    if (loading) return
+    // A reload while a walk tour is open: the chip came back from the URL,
+    // the checked stops did not. Check them again.
+    if (!nearFromLink.current && activeWalk && tour.length === 0) setTour(walkStopsOf(activeWalk).map((ev) => ev.id))
+    if (!nearFromLink.current) return
     const q = nearFromLink.current
     nearFromLink.current = null
-    if (/^\d{5}$/.test(q)) runZip(q)
+    // nexplore.us/christmas-lights/<city> and /christmas-walk/<name>: the
+    // last part is a tour card's slug.
+    const tourRow = lightsTourFor(q)
+    if (tourRow) openTourCard(tourRow)
+    else if (/^\d{5}$/.test(q)) runZip(q)
     else runCity(q)
   }, [loading])
 
   // "Trick or Treat in <city>" roll-up card: Learn more opens that city's map.
   const openCityMap = (ev) => {
+    // Holiday lights: same map for every city, pointed at this one.
+    if (ev.category === 'Holiday Events') {
+      if (pill !== 'Holiday Events') setPill('Holiday Events')
+      if (isWalkTour(ev) || hasCoords(ev)) openTourCard(ev)
+      else setAmenities([LIGHTS_CHIP])
+      openMap('rollup_card')
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+      return
+    }
     const entry = HALLOWEEN_MAP_CITIES.find((c) => c.slug === ev.mapCity) || HALLOWEEN_MAP_CITIES.find((c) => c.cities.includes(ev.city))
     setCity(entry ? entry.name : ev.city || null)
     nearReq.current += 1
@@ -837,7 +914,9 @@ const filteredAll = base.filter((ev) => amenities.every((a) => matchesAmenity(ev
     // has no Google listing, so "Harry Potter House Sunnyvale, 587 Sunnymount
     // Ave" made Maps search for a business and miss the house. For those the
     // address goes alone, and a street with no address goes as coordinates.
-    const onMap = !!ev.mapKind && ev.mapKind !== 'rollup'
+    // A map-only row (a decorated house on the holiday lights map) is the
+    // same case whether or not it carries a map_kind.
+    const onMap = (!!ev.mapKind && ev.mapKind !== 'rollup') || ev.mapOnly
     const hasStreetAddress = !!ev.fullAddress && /\d/.test(ev.fullAddress)
     const q = encodeURIComponent(
       onMap
@@ -860,8 +939,9 @@ const filteredAll = base.filter((ev) => amenities.every((a) => matchesAmenity(ev
     const p = PILLS.find((x) => x.label === label)
     if (!p) return 0
     const today = new Date()
+    // Map-only pins (decorated houses) are not listings, so not counted.
     return events.filter((ev) =>
-      matchesPill(ev, p) && (!ev.endDate || new Date(ev.endDate + 'T23:59:59') >= today),
+      matchesPill(ev, p) && !ev.mapOnly && (!ev.endDate || new Date(ev.endDate + 'T23:59:59') >= today),
     ).length
   }
 
@@ -1039,7 +1119,7 @@ const filteredAll = base.filter((ev) => amenities.every((a) => matchesAmenity(ev
                 const on = amenities.includes(name)
                 return (
                   <button key={name} className={`nx-sub${on ? ' on' : ''}`} onClick={() => toggleAmenity(name)}>
-                    {getAmenityLabel(name, pill)}
+                    {isWalkChip(name) ? `🚶 ${walkTourName(activeWalk)} walk` : getAmenityLabel(name, pill)}
                   </button>
                 )
               })}
@@ -1112,7 +1192,7 @@ const filteredAll = base.filter((ev) => amenities.every((a) => matchesAmenity(ev
                 theme={theme}
                 pin={pinStyleFor(activePill?.label)}
                 pinFor={isHalloween ? (ev) => pinStyleForEvent(ev, pill) : isHoliday ? pinStyleForHoliday : null}
-                legend={isHalloween ? Object.values(MAP_KINDS).map((k) => ({ icon: k.icon, label: k.label })) : isHoliday ? HOLIDAY_MAP_LEGEND : null}
+                legend={isHalloween ? Object.values(MAP_KINDS).map((k) => ({ icon: k.icon, label: k.label })) : isHoliday ? holidayLegendFor(mappable) : null}
                 circle={zip.center ? { center: zip.center, miles: zip.radius } : null}
                 listButtonOffset={isHalloween ? 22 : 22}
                 tourIds={tourPill ? tourSet : null}
@@ -1297,12 +1377,16 @@ const filteredAll = base.filter((ev) => amenities.every((a) => matchesAmenity(ev
           (isHalloween && openEvent && openEvent.mapKind && openEvent.mapKind !== 'rollup') || (isHoliday && openEvent && hasCoords(openEvent))
             ? (ev, on) => toggleTour(ev, on, 'detail_sheet') : null}
         tourFull={tourFull}
+        // "See on map" (Dec 18 2026): closes the sheet and opens the map on
+        // this listing's pin. Only where the listing is on the map in view.
+        onSeeMap={tourPill && openEvent && mappable.some((ev) => ev.id === openEvent.id)
+          ? (ev) => { setOpenEventId(null); setSheetAutoPlay(false); showOnMap(ev) } : null}
       />
 
       {/* The Halloween tour bar: always there while the map is open (as a
           prompt), and anywhere on the pill once a stop has been checked. */}
       {tourPill && (showMap || tourEvents.length > 0) && !openEvent && !shareTarget && (
-        <TourBar stops={tourEvents} onOpen={openTourRoute} onClear={clearTour} max={MAX_TOUR_STOPS} noun={isHoliday ? 'holiday lights' : 'Halloween'} />
+        <TourBar stops={tourEvents} onOpen={openTourRoute} onClear={clearTour} max={MAX_TOUR_STOPS} noun={activeWalk ? 'holiday' : isHoliday ? 'holiday lights' : 'Halloween'} walk={!!activeWalk} />
       )}
 
       <ShareSheet

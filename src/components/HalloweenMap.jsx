@@ -54,12 +54,22 @@ function stopQuery(ev) {
   return hasStreetAddress ? ev.fullAddress : `${ev.lat},${ev.lng}`
 }
 
-export function tourRouteUrl(stops) {
+// walk (Dec 18 2026, walk tours): a walking route from the first stop to the
+// last. Without an origin Google starts at the person's location, which for a
+// downtown walk sent from a reel is their home, 30 miles away on foot.
+export function tourRouteUrl(stops, { walk = false } = {}) {
   if (!stops.length) return '#'
   const q = stops.map(stopQuery)
+  if (walk && q.length > 1) {
+    const mid = q.slice(1, -1)
+    return 'https://www.google.com/maps/dir/?api=1&travelmode=walking'
+      + '&origin=' + encodeURIComponent(q[0])
+      + '&destination=' + encodeURIComponent(q[q.length - 1])
+      + (mid.length ? '&waypoints=' + encodeURIComponent(mid.join('|')) : '')
+  }
   const last = q[q.length - 1]
   const way = q.slice(0, -1)
-  return 'https://www.google.com/maps/dir/?api=1&travelmode=driving'
+  return 'https://www.google.com/maps/dir/?api=1&travelmode=' + (walk ? 'walking' : 'driving')
     + '&destination=' + encodeURIComponent(last)
     + (way.length ? '&waypoints=' + encodeURIComponent(way.join('|')) : '')
 }
@@ -74,7 +84,7 @@ export function tourCounts(stops) {
   return c
 }
 
-export function TourBar({ stops, onOpen, onClear, max, noun = 'Halloween' }) {
+export function TourBar({ stops, onOpen, onClear, max, noun = 'Halloween', walk = false }) {
   const c = tourCounts(stops)
   const mix = [
     c.yard && `${c.yard} 🎃`,
@@ -94,11 +104,11 @@ export function TourBar({ stops, onOpen, onClear, max, noun = 'Halloween' }) {
           aria-disabled={empty}
           style={{ flex: 1, border: 0, background: empty ? '#1A6B4A' : '#1A6B4A', color: 'white', fontWeight: 700, fontSize: empty ? 14 : 15, padding: '12px 16px', borderRadius: 14, boxShadow: '0 4px 14px rgba(0,0,0,.18)', cursor: empty ? 'default' : 'pointer', fontFamily: 'inherit', textAlign: empty ? 'left' : 'center' }}
         >
-          {empty ? `🗺 Build your own ${noun} drive` : 'Open route in Google Maps'}
+          {empty ? `🗺 Build your own ${noun} ${walk ? 'walk' : 'drive'}` : walk ? 'Open walking route in Google Maps' : 'Open route in Google Maps'}
           <small style={{ display: 'block', fontWeight: 500, fontSize: 11.5, opacity: .9, marginTop: 2, lineHeight: 1.35 }}>
             {empty
-              ? 'Tap any pin and check "Add to tour". Up to 9 stops, one route in Google Maps.'
-              : `${n} ${n === 1 ? 'stop' : 'stops'}${mix ? ` · ${mix}` : ''}${n >= max ? ' · max' : ''} · from your location`}
+              ? `Tap any pin and check "Add to tour". Up to 9 stops, one ${walk ? 'walking ' : ''}route in Google Maps.`
+              : `${n} ${n === 1 ? 'stop' : 'stops'}${mix ? ` · ${mix}` : ''}${n >= max ? ' · max' : ''} · ${walk ? 'first stop to last' : 'from your location'}`}
           </small>
         </button>
         {!empty && (

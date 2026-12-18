@@ -83,8 +83,15 @@ export const PILLS = [
     // boutiques, night markets, and the villages that have shops. A village
     // with no shops keeps `christmas-village` (card badge and map pin only,
     // no chip).
+    // 2026-12-18 (RAG): Drive through and Yard displays are ONE chip now,
+    // "Holiday lights". Its key is `lights`, which is not a tag: it matches
+    // any row tagged with one of HOLIDAY_LIGHT_TAGS (see App.jsx,
+    // matchesAmenity), so nothing was retagged and a row joins the chip by
+    // getting `drive-through`, `home-display` or `christmas-street`. It is
+    // deliberately NOT the `holiday-lights` tag: that one belongs to the SF
+    // day planner (ZooLights, Lightscape, Let's Glow).
     fixedAmenities: ['free', 'ice-skating', 'christmas-market', 'santa-photos',
-                     'train-ride', 'drive-through', 'home-display', 'holiday-show'] },
+                     'train-ride', 'lights', 'holiday-show'] },
   { label: 'County Fairs',  type: 'tagGroup',  value: 'county-fair', hidden: true },
   // Train Rides and Amusement Parks, Nov 5 2026. Matched by category NAME, so
   // no id is hardcoded here and the SQL can create the category however it
@@ -311,6 +318,10 @@ export const AMENITY_LABELS = {
   'haunted-maze': '🕸 Haunted maze',
   'home-display': '🏠 Yard displays',
   'drive-through': '🚙 Drive through',
+  // The Holiday Events chip that replaced the two above (Dec 18 2026), and
+  // the badge for a whole street or neighborhood that decorates.
+  'lights': '✨ Holiday lights',
+  'christmas-street': '✨ Christmas street',
   // Label widened 2026-12-10 (RAG): photos, breakfast, brunch and tea with
   // Santa, Santa visits. The tag stays `santa-photos` so nothing is retagged.
   'santa-photos': '🎅 Santa meetups',
@@ -366,7 +377,7 @@ const CARD_BADGES = {
   // detail sheet only. It is NOT in the pill's fixedAmenities, so it does not
   // become a filter chip.
   'Holiday Events': ['ice-skating', 'open-year-round', 'christmas-market', 'christmas-village', 'santa-photos',
-                     'train-ride', 'drive-through', 'home-display', 'holiday-show'],
+                     'train-ride', 'drive-through', 'christmas-street', 'home-display', 'holiday-show'],
   'Pumpkin Patches': ['dog-friendly', 'wheelchair-accessible', 'free-parking', 'rides-games'],
   'Halloween': ['family-friendly', 'no-spooks', 'home-display', 'haunted-maze', 'train-ride'],
   'Indoor Play': ['indoor-outdoor', 'toddler-area', 'big-kids', 'drop-in', 'cafe', 'birthday-parties',
@@ -600,17 +611,96 @@ export const HOLIDAY_PIN_KINDS = [
   ['christmas-village', { color: '#1A6B4A', selected: '#124D35', icon: '🎄', label: 'Christmas village' }],
   ['train-ride',        { color: '#5A2E8C', selected: '#3B1F5E', icon: '🚂', label: 'Trains' }],
   ['drive-through',     { color: '#D9822B', selected: '#A65F1A', icon: '🚙', label: 'Drive through' }],
+  // Above home-display on purpose: a decorated street carries both tags and
+  // should pin as the street.
+  ['christmas-street',  { color: '#B9382F', selected: '#7A2320', icon: '✨', label: 'Christmas street' }],
   ['home-display',      { color: '#F0A03C', selected: '#B8761F', icon: '🏠', label: 'Yard displays' }],
   ['holiday-show',      { color: '#D0487A', selected: '#A03259', icon: '🎭', label: 'Holiday shows' }],
+  // Last on purpose: a classic that is also a rink or a market pins as that.
+  ['sf-holiday-classic', { color: '#C9972C', selected: '#8F6A1A', icon: '⭐', label: 'SF holiday classic' }],
 ]
 
+// A parking garage on a walk tour (Dec 18 2026). Its own tag, `tour-parking`,
+// not the `parking` amenity tag that playgrounds carry. Checked before the
+// kinds above, and never drawn unless a walk tour that lists it is open.
+export const TOUR_PARKING_TAG = 'tour-parking'
+const TOUR_PARKING_PIN = { color: '#2A5DB0', selected: '#1B3F7A', icon: '🅿️', label: 'Parking' }
+export const isTourParking = (ev) => (ev?.tags || []).some((t) => t.name === TOUR_PARKING_TAG)
+
 export function pinStyleForHoliday(ev) {
+  if (isTourParking(ev)) return TOUR_PARKING_PIN
   const names = new Set((ev?.tags || []).map((t) => t.name))
   const hit = HOLIDAY_PIN_KINDS.find(([tag]) => names.has(tag))
   return hit ? hit[1] : pinStyleFor('Holiday Events')
 }
 
 export const HOLIDAY_MAP_LEGEND = HOLIDAY_PIN_KINDS.map(([, k]) => ({ icon: k.icon, label: k.label }))
+
+// The legend for the pins actually on the map, in pin-kind order (Dec 18
+// 2026). With nine kinds the full list covered a third of a phone map; with a
+// chip on, most of it described pins that were not there.
+export function holidayLegendFor(list) {
+  const seen = new Map()
+  let plain = false
+  for (const ev of list || []) {
+    const k = pinStyleForHoliday(ev)
+    if (k.label) seen.set(k.label, k)
+    else plain = true
+  }
+  const order = [...HOLIDAY_PIN_KINDS.map(([, k]) => k.label), TOUR_PARKING_PIN.label]
+  const out = order.filter((l) => seen.has(l)).map((l) => ({ icon: seen.get(l).icon, label: l }))
+  if (plain) out.push({ icon: pinStyleFor('Holiday Events').icon, label: 'Holiday event' })
+  return out
+}
+
+// ---------------------------------------------------------------------------
+// Holiday lights (Dec 18, 2026). One chip for drive-through light shows, yard
+// displays and Christmas streets, and city "house tour" cards that open the
+// one shared map pointed at their city.
+//
+//   LIGHTS_CHIP          the chip's key in fixedAmenities and in the URL
+//   HOLIDAY_LIGHT_TAGS   the tags that put a row under it
+//   holidayKindFor(ev)   the row's pin kind ({ icon, label, ... }) or null
+//   tourCityLabel(ev)    "San Jose" from a roll-up's map_city 'san-jose'
+//
+// A house tour card is a row with map_kind 'rollup' in Holiday Events. Its
+// own latitude / longitude are where the map points, map_radius is the size
+// of the circle in miles (5, 10, 15 or 25; 10 when empty) and map_city is the
+// slug in nexplore.us/christmas-lights/<slug>. Adding a city is one row in
+// Supabase, never a deploy.
+// ---------------------------------------------------------------------------
+export const LIGHTS_CHIP = 'lights'
+export const HOLIDAY_LIGHT_TAGS = ['drive-through', 'home-display', 'christmas-street']
+export const isHolidayLight = (ev) => (ev?.tags || []).some((t) => HOLIDAY_LIGHT_TAGS.includes(t.name))
+
+export function holidayKindFor(ev) {
+  if (isTourParking(ev)) return TOUR_PARKING_PIN
+  const names = new Set((ev?.tags || []).map((t) => t.name))
+  const hit = HOLIDAY_PIN_KINDS.find(([tag]) => names.has(tag))
+  return hit ? hit[1] : null
+}
+
+// Walk tours (Dec 18 2026). A tour card whose map_stops lists event ids, in
+// walking order, is a walk: opening it shows exactly those stops, adds them
+// to the tour in order and makes the route a walking one. While one is open
+// the page carries the chip `tour:<map_city>`, which is how it is filtered,
+// shared and restored on reload.
+//   nexplore.us/christmas-walk/<map_city>
+export const WALK_CHIP = 'tour:'
+export const isWalkChip = (a) => typeof a === 'string' && a.startsWith(WALK_CHIP)
+export const isWalkTour = (ev) => !!ev && ev.mapKind === 'rollup' && Array.isArray(ev.mapStops) && ev.mapStops.length > 0
+// "Union Square" from "SF Holiday Walk Tour: Union Square".
+export function walkTourName(ev) {
+  const t = (ev && ev.title) || ''
+  const i = t.indexOf(': ')
+  return i >= 0 ? t.slice(i + 2) : (tourCityLabel(ev) || t)
+}
+
+export function tourCityLabel(ev) {
+  const slug = (ev && ev.mapCity) || ''
+  if (!slug) return (ev && ev.city) || ''
+  return slug.split('-').filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
+}
 
 // The nine city maps. Slug is what /halloween/<slug> links carry; `cities`
 // are the events.city values that belong on that map, so Tri-Valley can pool

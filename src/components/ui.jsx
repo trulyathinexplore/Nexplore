@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { placeLabel, cardBg, REGIONS, themeFor, badgesFor, badgeLabel, pillForEvent, backLabel, mapKindLabel, MAP_KINDS, DEAL_COLORS, couponBadgeText, giveawayEndLabel } from '../constants.js'
+import { placeLabel, cardBg, REGIONS, themeFor, badgesFor, badgeLabel, pillForEvent, backLabel, mapKindLabel, MAP_KINDS, DEAL_COLORS, couponBadgeText, giveawayEndLabel, holidayKindFor } from '../constants.js'
 import { trackDeal } from '../analytics.js'
 import { seasonState } from '../season.js'
 
@@ -333,8 +333,16 @@ export function EventCard({ event, onSelect, onDirections, onShare, isEditorPick
   // action left, so it stops being half a row and takes the whole one.
   const showLearnMore = canExpand || hasLink
   const directionsOnly = !showLearnMore
-  // Show city name if available, otherwise fall back to area
-  const locationLabel = placeLabel(event) || 'Bay Area'
+  // Show city name if available, otherwise fall back to area.
+  // A map-only pin (a decorated house) has no detail sheet to open, so its
+  // card carries the street address and its one-line description itself
+  // (Dec 18 2026). Skipped when the title already IS the address, which is
+  // how the Halloween yard displays were entered.
+  const pinOnly = !!event.mapOnly
+  const pinAddress = pinOnly && event.addressLine && !event.addressLine.toLowerCase().startsWith((event.title || '').toLowerCase())
+    ? event.addressLine : null
+  const locationLabel = pinAddress || placeLabel(event) || 'Bay Area'
+  const pinNote = pinOnly ? (event.description || '').trim() : ''
 
   // Format date range for multi-day events.
   // An explicit "Day display label" from the admin ("Sep 1, 5, 10", "Every
@@ -430,6 +438,9 @@ export function EventCard({ event, onSelect, onDirections, onShare, isEditorPick
   // "🍬 Trick or Treat". Only rows with a map_kind get it.
   if (kindLabel) chips.push({ key: 'kind', label: `${MAP_KINDS[event.mapKind].icon} ${kindLabel}`, bg: '#F7F4EF', fg: '#2D2D2D' })
   if (event.mapKind === 'rollup') chips.push({ key: 'tour', label: '🗺 Self-guided tour', bg: '#2D2D2D', fg: 'white' })
+  // Holiday lights pins have no map_kind; their kind is their pin's.
+  const holidayKind = pinOnly && !kindLabel && event.category === 'Holiday Events' ? holidayKindFor(event) : null
+  if (holidayKind) chips.push({ key: 'kind', label: `${holidayKind.icon} ${holidayKind.label}`, bg: '#F7F4EF', fg: '#2D2D2D' })
   if (showAges) chips.push({ key: 'ages', label: `Ages ${event.ages}`, bg: '#E8F5EE', fg: '#1A6B4A' })
   if (event.needsReservation) chips.push({ key: 'res', label: '🎟 Reservation required', bg: '#FEF0E6', fg: '#C94F2C' })
   if (event.category === 'Playground') {
@@ -544,6 +555,9 @@ export function EventCard({ event, onSelect, onDirections, onShare, isEditorPick
             <div style={{ fontSize: 10, color: '#888880', lineHeight: 1.45, marginBottom: 9 }}>
               {locationLabel}{displayPrice ? ` · ${displayPrice}` : ''}
             </div>
+            {pinNote && (
+              <div style={{ fontSize: 10.5, color: '#5C5C56', lineHeight: 1.5, marginBottom: 9 }}>{pinNote}</div>
+            )}
 
             {chips.length > 0 && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 10 }}>
@@ -949,7 +963,7 @@ function FactDropdown({ label, summary, children }) {
 // tourChecked / onTourToggle / tourFull: Halloween map (Oct 27, 2026). When
 // onTourToggle is passed, one full-width "Add to tour" checkbox row sits under
 // Directions / Visit website. Same prop names as EventCard.
-export function EventSheet({ event, onClose, onSelect, onDirections, onShare, theme = themeFor(null), hidePrice = false, autoPlay = false, page = null, tourChecked = false, onTourToggle = null, tourFull = false }) {
+export function EventSheet({ event, onClose, onSelect, onDirections, onShare, theme = themeFor(null), hidePrice = false, autoPlay = false, page = null, tourChecked = false, onTourToggle = null, tourFull = false, onSeeMap = null }) {
   if (!event) return null
   const body = (event.description || '')
     .split('\n')
@@ -1105,6 +1119,14 @@ export function EventSheet({ event, onClose, onSelect, onDirections, onShare, th
               Visit website ↗
             </div>
           </div>
+          {onSeeMap && (
+            <div
+              onClick={() => onSeeMap(event)}
+              style={{ marginTop: 8, padding: '11px 0', borderRadius: 10, border: '0.5px solid #E2DDD6', background: 'white', textAlign: 'center', fontSize: 12.5, fontWeight: 700, color: '#2D2D2D', cursor: 'pointer' }}
+            >
+              🗺 See on map
+            </div>
+          )}
           {onTourToggle && (
             <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 9, marginTop: 8, padding: '11px 0', borderRadius: 10, border: '1.5px solid #1A6B4A', background: tourChecked ? '#1A6B4A' : '#E8F5EE', color: tourChecked ? 'white' : '#0F5238', fontSize: 12.5, fontWeight: 700, cursor: tourFull && !tourChecked ? 'default' : 'pointer', opacity: tourFull && !tourChecked ? .55 : 1 }}>
               <input type="checkbox" checked={tourChecked} disabled={tourFull && !tourChecked} onChange={(e) => onTourToggle(event, e.target.checked)} style={{ width: 18, height: 18, margin: 0, accentColor: '#1A6B4A' }} />
