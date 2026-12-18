@@ -1402,6 +1402,10 @@ const filteredAll = base.filter((ev) => amenities.every((a) => matchesAmenity(ev
         // this listing's pin. Only where the listing is on the map in view.
         onSeeMap={tourPill && openEvent && mappable.some((ev) => ev.id === openEvent.id)
           ? (ev) => { setOpenEventId(null); setSheetAutoPlay(false); showOnMap(ev) } : null}
+        // A tour card's sheet (reached from a shared ?event= link) gets the
+        // card's own "Open the map" button and nothing else (Dec 18 2026).
+        onOpenMap={openEvent && openEvent.mapKind === 'rollup'
+          ? (ev) => { setOpenEventId(null); setSheetAutoPlay(false); openCityMap(ev) } : null}
       />
 
       {/* The Halloween tour bar: always there while the map is open (as a

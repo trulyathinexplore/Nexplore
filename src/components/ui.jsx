@@ -963,7 +963,7 @@ function FactDropdown({ label, summary, children }) {
 // tourChecked / onTourToggle / tourFull: Halloween map (Oct 27, 2026). When
 // onTourToggle is passed, one full-width "Add to tour" checkbox row sits under
 // Directions / Visit website. Same prop names as EventCard.
-export function EventSheet({ event, onClose, onSelect, onDirections, onShare, theme = themeFor(null), hidePrice = false, autoPlay = false, page = null, tourChecked = false, onTourToggle = null, tourFull = false, onSeeMap = null }) {
+export function EventSheet({ event, onClose, onSelect, onDirections, onShare, theme = themeFor(null), hidePrice = false, autoPlay = false, page = null, tourChecked = false, onTourToggle = null, tourFull = false, onSeeMap = null, onOpenMap = null }) {
   if (!event) return null
   const body = (event.description || '')
     .split('\n')
@@ -1105,33 +1105,48 @@ export function EventSheet({ event, onClose, onSelect, onDirections, onShare, th
 
           <p className="nx-sdisc">* Farm and local business hours, prices and attractions can change. Check their website and socials before you visit.{event.hasCoupon ? ' Nexplore may earn a commission on some codes.' : ''}</p>
 
-          <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+          {/* A tour card ("SF Holiday Walk Tour", "Livermore Christmas Lights House
+              Tour") is a map, not a place: its sheet gets the same one button its
+              card has, instead of Directions / Visit website / Add to tour
+              (Dec 18 2026). */}
+          {onOpenMap ? (
             <div
-              onClick={() => onDirections(event)}
-              style={{ flex: 1, padding: '11px 0', borderRadius: 10, border: theme.dirBorder, background: theme.dirBg, textAlign: 'center', fontSize: 12.5, fontWeight: 700, color: theme.dirFg, cursor: 'pointer' }}
+              onClick={() => onOpenMap(event)}
+              style={{ marginTop: 4, padding: '12px 0', borderRadius: 10, border: '1px solid #1A6B4A', background: '#1A6B4A', textAlign: 'center', fontSize: 13, fontWeight: 700, color: 'white', cursor: 'pointer' }}
             >
-              📍 Directions
+              Open the map
             </div>
-            <div
-              onClick={() => onSelect(event)}
-              style={{ flex: 1, padding: '11px 0', borderRadius: 10, border: theme.learnBorder, background: theme.learnBg, textAlign: 'center', fontSize: 12.5, fontWeight: 700, color: theme.learnFg, cursor: 'pointer' }}
-            >
-              Visit website ↗
+          ) : (
+            <>
+            <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+              <div
+                onClick={() => onDirections(event)}
+                style={{ flex: 1, padding: '11px 0', borderRadius: 10, border: theme.dirBorder, background: theme.dirBg, textAlign: 'center', fontSize: 12.5, fontWeight: 700, color: theme.dirFg, cursor: 'pointer' }}
+              >
+                📍 Directions
+              </div>
+              <div
+                onClick={() => onSelect(event)}
+                style={{ flex: 1, padding: '11px 0', borderRadius: 10, border: theme.learnBorder, background: theme.learnBg, textAlign: 'center', fontSize: 12.5, fontWeight: 700, color: theme.learnFg, cursor: 'pointer' }}
+              >
+                Visit website ↗
+              </div>
             </div>
-          </div>
-          {onSeeMap && (
-            <div
-              onClick={() => onSeeMap(event)}
-              style={{ marginTop: 8, padding: '11px 0', borderRadius: 10, border: '0.5px solid #E2DDD6', background: 'white', textAlign: 'center', fontSize: 12.5, fontWeight: 700, color: '#2D2D2D', cursor: 'pointer' }}
-            >
-              🗺 See on map
-            </div>
-          )}
-          {onTourToggle && (
-            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 9, marginTop: 8, padding: '11px 0', borderRadius: 10, border: '1.5px solid #1A6B4A', background: tourChecked ? '#1A6B4A' : '#E8F5EE', color: tourChecked ? 'white' : '#0F5238', fontSize: 12.5, fontWeight: 700, cursor: tourFull && !tourChecked ? 'default' : 'pointer', opacity: tourFull && !tourChecked ? .55 : 1 }}>
-              <input type="checkbox" checked={tourChecked} disabled={tourFull && !tourChecked} onChange={(e) => onTourToggle(event, e.target.checked)} style={{ width: 18, height: 18, margin: 0, accentColor: '#1A6B4A' }} />
-              {tourChecked ? 'Added to tour' : tourFull ? 'Tour is full (9 stops)' : 'Add to tour'}
-            </label>
+            {onSeeMap && (
+              <div
+                onClick={() => onSeeMap(event)}
+                style={{ marginTop: 8, padding: '11px 0', borderRadius: 10, border: '0.5px solid #E2DDD6', background: 'white', textAlign: 'center', fontSize: 12.5, fontWeight: 700, color: '#2D2D2D', cursor: 'pointer' }}
+              >
+                🗺 See on map
+              </div>
+            )}
+            {onTourToggle && (
+              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 9, marginTop: 8, padding: '11px 0', borderRadius: 10, border: '1.5px solid #1A6B4A', background: tourChecked ? '#1A6B4A' : '#E8F5EE', color: tourChecked ? 'white' : '#0F5238', fontSize: 12.5, fontWeight: 700, cursor: tourFull && !tourChecked ? 'default' : 'pointer', opacity: tourFull && !tourChecked ? .55 : 1 }}>
+                <input type="checkbox" checked={tourChecked} disabled={tourFull && !tourChecked} onChange={(e) => onTourToggle(event, e.target.checked)} style={{ width: 18, height: 18, margin: 0, accentColor: '#1A6B4A' }} />
+                {tourChecked ? 'Added to tour' : tourFull ? 'Tour is full (9 stops)' : 'Add to tour'}
+              </label>
+            )}
+            </>
           )}
           <div
             onClick={onClose}
