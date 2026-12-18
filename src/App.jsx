@@ -500,7 +500,9 @@ export default function App() {
     if (a === 'trick-or-treat-street') return ev.mapKind === 'street'
     // 'lights' is the Holiday lights chip (Dec 18 2026): drive-through shows,
     // yard displays and Christmas streets together. Not a tag either.
-    if (a === LIGHTS_CHIP) return isHolidayLight(ev)
+    // The SF holiday walk tour cards sit under it too (RAG, Dec 18 2026), so
+    // the walks can be found from the Holiday lights pill, not only by link.
+    if (a === LIGHTS_CHIP) return isHolidayLight(ev) || (isWalkTour(ev) && ev.category === 'Holiday Events')
     // 'deals' is not a tag either: any listing with a coupon or a live
     // giveaway (Nov 16 2026, see dealFields in supabase.js).
     if (a === 'deals') return ev.hasDeal === true
@@ -541,9 +543,14 @@ export default function App() {
     : pageAmenities[0] === 'free'
       ? ['free', 'deals', ...pageAmenities.slice(1)]
       : ['deals', ...pageAmenities]
-  // An open walk tour shows as a chip of its own, first in the row, so the
-  // filter it applies is never invisible. Tapping it turns the walk off.
-  const amenityOptions = walkChip && activeWalk ? [walkChip, ...pageChipOptions] : pageChipOptions
+  // An open walk tour has NO pill of its own (RAG, Dec 18 2026): it should
+  // look and behave like a Livermore or Willow Glen house tour. So while one
+  // is open the Holiday lights pill reads as on, the Near bar carries the
+  // walk's name with its X, and the map draws a circle around the stops.
+  // Leaving the walk (the pill, the X, a new location) lands on Holiday
+  // lights, the same place clearing a city does.
+  const amenityOptions = pageChipOptions
+  const leaveWalk = () => setAmenities([LIGHTS_CHIP])
 
   // 'free' is a special case — it maps to price_type ('ev.free'), not a tag, so it can't be matched via ev.tags
   // A walk tour's parking garages are pins for that walk only: without this
@@ -615,6 +622,17 @@ const filteredAll = base.filter((ev) => amenities.every((a) => matchesAmenity(ev
   const mappable = mapEnabled
     ? [...upcoming, ...mapOnlyUpcoming].filter((ev) => hasCoords(ev) && ev.mapKind !== 'rollup')
     : []
+  // A walk tour's circle: drawn tight around its own pins rather than at a
+  // Near radius, because the stops are a few blocks apart and the smallest
+  // radius (5 mi) would stack them in one pile.
+  const walkCircle = (() => {
+    if (!activeWalk || mappable.length === 0) return null
+    const lats = mappable.map((ev) => ev.lat), lngs = mappable.map((ev) => ev.lng)
+    const center = [(Math.min(...lats) + Math.max(...lats)) / 2, (Math.min(...lngs) + Math.max(...lngs)) / 2]
+    const far = Math.max(...mappable.map((ev) => milesBetween(center, [ev.lat, ev.lng])))
+    return { center, miles: Math.max(0.15, far * 1.2) }
+  })()
+
   // How many rows the zip radius hid only because they have no coordinates.
   const noLocationCount = zip.center
     ? events.filter((ev) => matchesPill(ev, activePill) && (typeof ev.lat !== 'number' || typeof ev.lng !== 'number') && !ev.mapOnly && !inNearCity(ev)).length
@@ -648,6 +666,8 @@ const filteredAll = base.filter((ev) => amenities.every((a) => matchesAmenity(ev
   const countNear = (center, radius) =>
     events.filter((ev) => matchesPill(ev, activePill) && hasCoords(ev) && milesBetween(center, [ev.lat, ev.lng]) <= radius).length
   const applyNear = (kind, code, center, radius) => {
+    // Picking a location while a walk tour is open leaves the walk.
+    setAmenities((cur) => (cur.some(isWalkChip) ? [LIGHTS_CHIP] : cur))
     setCity(null)
     setRegion(null)
     setFocusId(null)
@@ -1086,7 +1106,7 @@ const filteredAll = base.filter((ev) => amenities.every((a) => matchesAmenity(ev
 
   const pageSubtitle = loading ? 'Loading...' : (() => {
     const t = countLabel(pill, isEventsPage && dayPick ? dayList.length : upcoming.length)
-    return t.charAt(0).toUpperCase() + t.slice(1) + (zip.center ? ` within ${zip.radius} mi of ${zip.kind === 'me' ? 'you' : zip.code}` : city ? ` in ${city}` : '')
+    return t.charAt(0).toUpperCase() + t.slice(1) + (zip.center ? ` within ${zip.radius} mi of ${zip.kind === 'me' ? 'you' : zip.code}` : activeWalk ? ` around ${walkTourName(activeWalk)}` : city ? ` in ${city}` : '')
   })()
 
   return (
@@ -1116,10 +1136,11 @@ const filteredAll = base.filter((ev) => amenities.every((a) => matchesAmenity(ev
                 <button className="nx-sub clear" onClick={clearAll}>✕ Clear all</button>
               )}
               {amenityOptions.map((name) => {
-                const on = amenities.includes(name)
+                const walkOn = name === LIGHTS_CHIP && !!activeWalk
+                const on = amenities.includes(name) || walkOn
                 return (
-                  <button key={name} className={`nx-sub${on ? ' on' : ''}`} onClick={() => toggleAmenity(name)}>
-                    {isWalkChip(name) ? `🚶 ${walkTourName(activeWalk)} walk` : getAmenityLabel(name, pill)}
+                  <button key={name} className={`nx-sub${on ? ' on' : ''}`} onClick={() => (walkOn ? leaveWalk() : toggleAmenity(name))}>
+                    {getAmenityLabel(name, pill)}
                   </button>
                 )
               })}
@@ -1172,13 +1193,13 @@ const filteredAll = base.filter((ev) => amenities.every((a) => matchesAmenity(ev
           <NearBar
             near={zip}
             cities={isHalloween ? HALLOWEEN_MAP_CITIES.map((c) => c.name) : cityOptions}
-            fixedLabel={city || region || ''}
+            fixedLabel={activeWalk ? walkTourName(activeWalk) : (city || region || '')}
             exactCity={isHalloween}
             onZip={runZip}
             onCity={isHalloween ? pickMapCity : runCity}
             onMe={runMe}
             onRadius={setNearRadius}
-            onClear={clearNear}
+            onClear={activeWalk ? leaveWalk : clearNear}
             hiddenCount={zip.center ? noLocationCount : 0}
           />
 
@@ -1193,7 +1214,7 @@ const filteredAll = base.filter((ev) => amenities.every((a) => matchesAmenity(ev
                 pin={pinStyleFor(activePill?.label)}
                 pinFor={isHalloween ? (ev) => pinStyleForEvent(ev, pill) : isHoliday ? pinStyleForHoliday : null}
                 legend={isHalloween ? Object.values(MAP_KINDS).map((k) => ({ icon: k.icon, label: k.label })) : isHoliday ? holidayLegendFor(mappable) : null}
-                circle={zip.center ? { center: zip.center, miles: zip.radius } : null}
+                circle={zip.center ? { center: zip.center, miles: zip.radius } : walkCircle}
                 listButtonOffset={isHalloween ? 22 : 22}
                 tourIds={tourPill ? tourSet : null}
                 onTourToggle={tourPill ? (ev, on) => toggleTour(ev, on, 'pin_card') : null}

@@ -183,10 +183,15 @@ export default function MapView({ events, onSelect, onDirections, onClose, onSha
       markersRef.current.push(marker)
     })
 
+    // animate: false on every fit (Dec 18 2026). While Leaflet is animating
+    // a zoom it silently drops the next setView / fitBounds. A short link
+    // that opens a tour fits twice in a row (first every pin on the page,
+    // then the tour's own), so the second fit was lost and the map stayed
+    // zoomed out to the whole state, with the tour's pins in one pile.
     if (plotted.length === 1) {
-      map.setView([plotted[0].lat, plotted[0].lng], 12)
+      map.setView([plotted[0].lat, plotted[0].lng], 12, { animate: false })
     } else if (plotted.length > 1) {
-      map.fitBounds(L.latLngBounds(plotted.map((ev) => [ev.lat, ev.lng])), { padding: [40, 40] })
+      map.fitBounds(L.latLngBounds(plotted.map((ev) => [ev.lat, ev.lng])), { padding: [40, 40], animate: false })
     }
     setSelected((cur) => (cur && plotted.some((e) => e.id === cur.id) ? cur : null))
   }, [status, plottedKey, pin])
@@ -214,7 +219,7 @@ export default function MapView({ events, onSelect, onDirections, onClose, onSha
     if (circleRef.current) { circleRef.current.remove(); circleRef.current = null }
     if (!circle) return
     circleRef.current = L.circle(circle.center, { radius: circle.miles * 1609.34, color: '#1A6B4A', weight: 1.5, fillColor: '#1A6B4A', fillOpacity: .06, interactive: false }).addTo(map)
-    map.fitBounds(circleRef.current.getBounds(), { padding: [20, 20] })
+    map.fitBounds(circleRef.current.getBounds(), { padding: [20, 20], animate: false })
   }, [status, circle && circle.center && circle.center.join(','), circle && circle.miles])
 
   // A card asked to be shown on the map ("See on map" from the list): select
